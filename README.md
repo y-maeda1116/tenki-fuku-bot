@@ -114,6 +114,8 @@ make lint              # Lint
 
 - **テスト**: push/PR 時に自動実行（`.github/workflows/test.yml`）
 - **通知**: 毎晩 JST 20:00（UTC 11:00）に翌日の予報を自動通知（`.github/workflows/notify.yml`、`workflow_dispatch` での手動実行も可能）
+- **対象日の切り替え**: GitHub Actions の cron は混雑時に数時間遅延することがあります。そのため実行時刻（JST）が正午以降なら「明日」、正午より前なら「今日」の予報を対象にし、通知タイトルに対象日（例: `明日 12/2(水)`）を表示します。
+- **推奨構成**: 遅延が常態化して朝に通知が届く場合は、時間主導トリガーを使う GAS 版（下記）への一本化を検討してください（両方有効にすると二重通知になります）。
 
 GitHub リポジトリの **Settings > Secrets and variables > Actions** で以下を設定:
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/y-maeda1116/tenki-fuku-bot/internal/outfit"
 	"github.com/y-maeda1116/tenki-fuku-bot/internal/weather"
@@ -38,6 +39,18 @@ var categoryLabel = map[string]string{
 	"kids":  "子ども",
 }
 
+var weekdayJa = [...]string{"日", "月", "火", "水", "木", "金", "土"}
+
+// formatDate は YYYY-MM-DD を「 12/2(水)」の形式にする（先頭に空白付き）。
+// 解釈できない場合は空文字を返し、タイトルから日付を省く。
+func formatDate(date string) string {
+	t, err := time.Parse("2006-01-02", date)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf(" %d/%d(%s)", int(t.Month()), t.Day(), weekdayJa[t.Weekday()])
+}
+
 func buildWeatherEmbed(wd *weather.WeatherData) embed {
 	fields := []embedField{}
 	if wd.WeatherText != "" {
@@ -67,8 +80,13 @@ func buildWeatherEmbed(wd *weather.WeatherData) embed {
 		})
 	}
 
+	label := wd.Label
+	if label == "" {
+		label = "明日"
+	}
+
 	return embed{
-		Title:  fmt.Sprintf("🌤 明日の天気（%s）", wd.City),
+		Title:  fmt.Sprintf("🌤 %s%sの天気（%s）", label, formatDate(wd.Date), wd.City),
 		Color:  outfit.TempColor(wd.TempMax),
 		Fields: fields,
 	}

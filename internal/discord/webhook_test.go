@@ -185,3 +185,23 @@ func TestBuildOutfitEmbed(t *testing.T) {
 		t.Error("embed missing 服装 field")
 	}
 }
+
+func TestBuildWeatherEmbed_titleShowsTargetDate(t *testing.T) {
+	tests := []struct {
+		name string
+		wd   weather.WeatherData
+		want string
+	}{
+		{"明日", weather.WeatherData{City: "東京地方", Label: "明日", Date: "2026-12-02"}, "🌤 明日 12/2(水)の天気（東京地方）"},
+		{"今日", weather.WeatherData{City: "東京地方", Label: "今日", Date: "2026-12-06"}, "🌤 今日 12/6(日)の天気（東京地方）"},
+		{"ラベル未設定は明日", weather.WeatherData{City: "東京地方", Date: "2026-12-02"}, "🌤 明日 12/2(水)の天気（東京地方）"},
+		{"日付不明は日付を省く", weather.WeatherData{City: "東京地方", Label: "明日"}, "🌤 明日の天気（東京地方）"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := buildWeatherEmbed(&tt.wd).Title; got != tt.want {
+				t.Errorf("Title = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

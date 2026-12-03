@@ -72,16 +72,22 @@ func jmaTestServer(t *testing.T, body []byte) *httptest.Server {
 	return server
 }
 
+// testNow は JST 20:00 (通常の cron 実行時刻) を返す。実行時刻に依存しないよう固定する。
+func testNow() time.Time {
+	n := time.Now().In(jst)
+	return time.Date(n.Year(), n.Month(), n.Day(), 20, 0, 0, 0, jst)
+}
+
 func tomorrowDates() (today, tomorrow string) {
-	now := time.Now().In(jst)
-	return now.Format("2006-01-02"), now.AddDate(0, 0, 1).Format("2006-01-02")
+	today, tomorrow, _ = targetDates(testNow())
+	return today, tomorrow
 }
 
 func TestFetchTomorrow(t *testing.T) {
 	today, tomorrow := tomorrowDates()
 	server := jmaTestServer(t, jmaFixture(t, today, tomorrow))
 
-	data, err := FetchTomorrowWithURL(server.URL, "東京地方", "東京")
+	data, err := FetchForecastAt(server.URL, "東京地方", "東京", testNow())
 	if err != nil {
 		t.Fatalf("FetchTomorrow() error = %v", err)
 	}
@@ -127,7 +133,7 @@ func TestFetchTomorrow_missingTodayTempEntry(t *testing.T) {
 	body = mutated
 
 	server := jmaTestServer(t, body)
-	data, err := FetchTomorrowWithURL(server.URL, "東京地方", "東京")
+	data, err := FetchForecastAt(server.URL, "東京地方", "東京", testNow())
 	if err != nil {
 		t.Fatalf("FetchTomorrow() error = %v", err)
 	}
@@ -162,7 +168,7 @@ func TestFetchTomorrow_missingTomorrowMinTemp(t *testing.T) {
 	}
 
 	server := jmaTestServer(t, mutated)
-	_, err = FetchTomorrowWithURL(server.URL, "東京地方", "東京")
+	_, err = FetchForecastAt(server.URL, "東京地方", "東京", testNow())
 	if err == nil {
 		t.Error("FetchTomorrow() expected error when tomorrow's min temp is missing")
 	}
@@ -174,7 +180,7 @@ func TestFetchTomorrow_serverError(t *testing.T) {
 	}))
 	defer server.Close()
 
-	_, err := FetchTomorrowWithURL(server.URL, "東京地方", "東京")
+	_, err := FetchForecastAt(server.URL, "東京地方", "東京", testNow())
 	if err == nil {
 		t.Error("FetchTomorrow() expected error for 500 response")
 	}
@@ -189,8 +195,48 @@ func TestFetchTomorrow_noDataForTomorrow(t *testing.T) {
 	body := jmaFixture(t, yst, today)
 	server := jmaTestServer(t, body)
 
-	_, err := FetchTomorrowWithURL(server.URL, "東京地方", "東京")
+	_, err := FetchForecastAt(server.URL, "東京地方", "東京", testNow())
 	if err == nil {
 		t.Error("FetchTomorrow() expected error when no data for tomorrow")
+	}
+}
+
+func TestTargetDates(t *testing.T) {
+	tests := []struct {
+		name                      string
+		now                       time.Time
+		wantBase, wantTarget, lbl string
+	}{
+		{"JST 20:00 は明日", time.Date(2026, 12, 1, 20, 0, 0, 0, jst), "2026-12-01", "2026-12-02", "明日"},
+		{"JST 12:00 は明日", time.Date(2026, 12, 2, 12, 0, 0, 0, jst), "2026-12-02", "2026-12-03", "明日"},
+		{"JST 11:59 は今日", time.Date(2026, 12, 2, 11, 59, 0, 0, jst), "2026-12-01", "2026-12-02", "今日"},
+		{"JST 翌朝 01:47 (UTC 16:47) は今日", time.Date(2026, 12, 1, 16, 47, 0, 0, time.UTC), "2026-12-01", "2026-12-02", "今日"},
+		{"JST 翌朝 08:58 (UTC 23:58) は今日", time.Date(2026, 12, 1, 23, 58, 0, 0, time.UTC), "2026-12-01", "2026-12-02", "今日"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			base, target, label := targetDates(tt.now)
+			if base != tt.wantBase || target != tt.wantTarget || label != tt.lbl {
+				t.Errorf("targetDates() = (%s, %s, %s), want (%s, %s, %s)", base, target, label, tt.wantBase, tt.wantTarget, tt.lbl)
+			}
+		})
+	}
+}
+
+func TestFetchForecastAt_delayedRunTargetsToday(t *testing.T) {
+	// JST 20:00 実行予定が翌朝 JST 03:00 に遅延した場合は、その日 (今日) の予報を対象にする
+	delayed := time.Date(2026, 12, 2, 3, 0, 0, 0, jst)
+	base, target, _ := targetDates(delayed)
+	server := jmaTestServer(t, jmaFixture(t, base, target))
+
+	data, err := FetchForecastAt(server.URL, "東京地方", "東京", delayed)
+	if err != nil {
+		t.Fatalf("FetchForecastAt() error = %v", err)
+	}
+	if data.Date != "2026-12-02" {
+		t.Errorf("Date = %q, want 2026-12-02", data.Date)
+	}
+	if data.Label != "今日" {
+		t.Errorf("Label = %q, want 今日", data.Label)
 	}
 }
