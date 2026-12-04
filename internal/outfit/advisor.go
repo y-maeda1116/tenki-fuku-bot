@@ -13,6 +13,8 @@ type OutfitAdvice struct {
 	TempMax  float64
 	TempMin  float64
 	TempDiff float64
+	// NoTempMin が true のとき最低気温・寒暖差は無効 (表示も寒暖差アドバイスもしない)
+	NoTempMin bool
 }
 
 var categoryLabels = map[string]string{
@@ -36,7 +38,10 @@ func selectOutfit(tempMax float64) string {
 
 func Advise(wd *weather.WeatherData, categories map[string]bool) []OutfitAdvice {
 	var results []OutfitAdvice
-	tempDiff := wd.TempMax - wd.TempMin
+	tempDiff := 0.0
+	if !wd.NoTempMin {
+		tempDiff = wd.TempMax - wd.TempMin
+	}
 
 	for _, cat := range []string{"men", "women", "kids"} {
 		if !categories[cat] {
@@ -46,7 +51,7 @@ func Advise(wd *weather.WeatherData, categories map[string]bool) []OutfitAdvice 
 		outfit := selectOutfit(wd.TempMax)
 		var tips []string
 
-		if tempDiff >= 10 {
+		if !wd.NoTempMin && tempDiff >= 10 {
 			tips = append(tips, "寒暖差が大きいです。脱ぎ着しやすい服装をおすすめします")
 		}
 
@@ -55,12 +60,13 @@ func Advise(wd *weather.WeatherData, categories map[string]bool) []OutfitAdvice 
 		}
 
 		results = append(results, OutfitAdvice{
-			Category: cat,
-			Outfit:   outfit,
-			AllTips:  tips,
-			TempMax:  wd.TempMax,
-			TempMin:  wd.TempMin,
-			TempDiff: tempDiff,
+			Category:  cat,
+			Outfit:    outfit,
+			AllTips:   tips,
+			TempMax:   wd.TempMax,
+			TempMin:   wd.TempMin,
+			TempDiff:  tempDiff,
+			NoTempMin: wd.NoTempMin,
 		})
 	}
 
@@ -85,6 +91,9 @@ func FormatAdvice(advice OutfitAdvice) string {
 	msg := fmt.Sprintf("**%sの服装アドバイス**\n👕 %s", label, advice.Outfit)
 	for _, tip := range advice.AllTips {
 		msg += fmt.Sprintf("\n💡 %s", tip)
+	}
+	if advice.NoTempMin {
+		return msg + fmt.Sprintf("\n🌡️ 最高 %.1f℃（最低気温は予報なし）", advice.TempMax)
 	}
 	msg += fmt.Sprintf("\n🌡️ 最高 %.1f℃ / 最低 %.1f℃（寒暖差 %.1f℃）", advice.TempMax, advice.TempMin, advice.TempDiff)
 	return msg

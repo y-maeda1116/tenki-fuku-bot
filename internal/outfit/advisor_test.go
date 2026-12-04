@@ -1,6 +1,7 @@
 package outfit
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/y-maeda1116/tenki-fuku-bot/internal/weather"
@@ -101,5 +102,29 @@ func TestAdvise_disabledCategory(t *testing.T) {
 	results := Advise(wd, cats)
 	if len(results) != 0 {
 		t.Fatalf("len(results) = %d, want 0", len(results))
+	}
+}
+
+func TestAdvise_noTempMin(t *testing.T) {
+	// 最低気温が無い (今日対象の朝発表) 場合は、最高気温だけで服装を選び寒暖差アドバイスは出さない
+	wd := &weather.WeatherData{City: "Tokyo", TempMax: 25.0, TempMin: 100, NoTempMin: true}
+	results := Advise(wd, map[string]bool{"men": true})
+	if len(results) != 1 {
+		t.Fatalf("len(results) = %d, want 1", len(results))
+	}
+	if results[0].Outfit != "半袖" {
+		t.Errorf("Outfit = %q, want 半袖", results[0].Outfit)
+	}
+	for _, tip := range results[0].AllTips {
+		if strings.Contains(tip, "寒暖差") {
+			t.Errorf("unexpected temp diff tip without min temp: %q", tip)
+		}
+	}
+	msg := FormatAdvice(results[0])
+	if strings.Contains(msg, "寒暖差") || strings.Contains(msg, "100.0") {
+		t.Errorf("FormatAdvice leaked min temp / diff: %q", msg)
+	}
+	if !strings.Contains(msg, "最高 25.0℃") {
+		t.Errorf("FormatAdvice = %q, want max temp", msg)
 	}
 }

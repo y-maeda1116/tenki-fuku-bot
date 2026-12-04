@@ -15,12 +15,17 @@ type TimeSlot struct {
 }
 
 type WeatherData struct {
-	City        string
-	TempMax     float64
-	TempMin     float64
+	City    string
+	TempMax float64
+	TempMin float64
+	// NoTempMin は通知対象日の最低気温が予報に無いことを示す。
+	// 気象庁の 05時/11時発表には「今日の最低気温」が含まれないため、正午前に今日を対象にすると true になる。
+	// true のとき TempMin は無効で、表示・寒暖差判定では使わない。
+	NoTempMin   bool
 	Description string
 	WeatherText string
-	Date        string
+	Date        string // 通知対象日 (YYYY-MM-DD, JST)
+	Label       string // 通知対象日の呼び名（「今日」または「明日」）
 	TimeSlots   []TimeSlot
 	TodayMax    float64
 	TodayMin    float64
@@ -58,6 +63,24 @@ func FetchTomorrow(areaCode, weatherArea, tempArea string) (*WeatherData, error)
 
 // FetchTomorrowWithURL fetches tomorrow's forecast using a custom API URL (for testing).
 func FetchTomorrowWithURL(apiURL, weatherArea, tempArea string) (*WeatherData, error) {
+	return FetchForecastAt(apiURL, weatherArea, tempArea, time.Now())
+}
+
+// targetDates は実行時刻 (JST) に応じて通知対象日と、その前日比の基準日を返す。
+// GitHub Actions の cron は大幅に遅延することがあり、JST 正午より前に実行された場合は
+// 「明日」が実際には翌々日になってしまうため、その日 (今日) の予報を対象にする。
+func targetDates(now time.Time) (base, target, label string) {
+	now = now.In(jst)
+	const layout = "2006-01-02"
+	if now.Hour() < 12 {
+		return now.AddDate(0, 0, -1).Format(layout), now.Format(layout), "今日"
+	}
+	return now.Format(layout), now.AddDate(0, 0, 1).Format(layout), "明日"
+}
+
+// FetchForecastAt は now (JST 換算) を基準に通知対象日を決めて予報を取得する。
+// JST 正午以降は明日、正午より前は今日の予報が対象になる。
+func FetchForecastAt(apiURL, weatherArea, tempArea string, now time.Time) (*WeatherData, error) {
 	req, err := http.NewRequest("GET", apiURL, nil)
 	if err != nil {
 		return nil, fmt.Errorf("creating request: %w", err)
@@ -81,10 +104,8 @@ func FetchTomorrowWithURL(apiURL, weatherArea, tempArea string) (*WeatherData, e
 		return nil, fmt.Errorf("empty forecast response")
 	}
 
-	// 今日/明日は JST 基準で判定する
-	now := time.Now().In(jst)
-	tomorrow := now.AddDate(0, 0, 1).Format("2006-01-02")
-	today := now.Format("2006-01-02")
+	// 対象日は JST の実行時刻から決める (today=前日比の基準日, tomorrow=通知対象日)
+	today, tomorrow, label := targetDates(now)
 
 	ts := reports[0].TimeSeries
 	if len(ts) < 3 {
@@ -101,17 +122,28 @@ func FetchTomorrowWithURL(apiURL, weatherArea, tempArea string) (*WeatherData, e
 		return nil, err
 	}
 
-	// センチネル値が残っている場合は明日のデータが欠損している
-	if maxTemp == -100 || minTemp == 100 {
-		return nil, fmt.Errorf("no forecast data available for tomorrow (%s)", tomorrow)
+	// センチネル値が残っている場合は対象日のデータが欠損している
+	if maxTemp == -100 {
+		return nil, fmt.Errorf("no forecast data available for %s (max temp missing)", tomorrow)
+	}
+	// 今日が対象のとき最低気温が無いのは正常 (05時/11時発表には今日の最低気温が無い)。
+	// 最高気温だけで通知する。明日が対象のときの欠損は従来どおりエラー。
+	noTempMin := false
+	if minTemp == 100 {
+		if label != "今日" {
+			return nil, fmt.Errorf("no forecast data available for %s (min temp missing)", tomorrow)
+		}
+		noTempMin = true
 	}
 
 	return &WeatherData{
 		City:        weatherArea,
 		TempMax:     maxTemp,
 		TempMin:     minTemp,
+		NoTempMin:   noTempMin,
 		WeatherText: weatherText,
 		Date:        tomorrow,
+		Label:       label,
 		TodayMax:    todayMax,
 		TodayMin:    todayMin,
 	}, nil
