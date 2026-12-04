@@ -205,3 +205,20 @@ func TestBuildWeatherEmbed_titleShowsTargetDate(t *testing.T) {
 		})
 	}
 }
+
+func TestBuildWeatherEmbed_noTempMin(t *testing.T) {
+	wd := &weather.WeatherData{City: "Tokyo", TempMax: 18.0, TempMin: 100, NoTempMin: true, TodayMax: -100, TodayMin: 100, Label: "今日"}
+	embed := buildWeatherEmbed(wd)
+	hasMax := false
+	for _, f := range embed.Fields {
+		switch f.Name {
+		case "最高":
+			hasMax = true
+		case "最低", "寒暖差", "前日比":
+			t.Errorf("field %q should be omitted when min temp is missing", f.Name)
+		}
+	}
+	if !hasMax {
+		t.Error("embed missing 最高 field")
+	}
+}

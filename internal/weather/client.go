@@ -15,9 +15,13 @@ type TimeSlot struct {
 }
 
 type WeatherData struct {
-	City        string
-	TempMax     float64
-	TempMin     float64
+	City    string
+	TempMax float64
+	TempMin float64
+	// NoTempMin は通知対象日の最低気温が予報に無いことを示す。
+	// 気象庁の 05時/11時発表には「今日の最低気温」が含まれないため、正午前に今日を対象にすると true になる。
+	// true のとき TempMin は無効で、表示・寒暖差判定では使わない。
+	NoTempMin   bool
 	Description string
 	WeatherText string
 	Date        string // 通知対象日 (YYYY-MM-DD, JST)
@@ -118,15 +122,25 @@ func FetchForecastAt(apiURL, weatherArea, tempArea string, now time.Time) (*Weat
 		return nil, err
 	}
 
-	// センチネル値が残っている場合は明日のデータが欠損している
-	if maxTemp == -100 || minTemp == 100 {
-		return nil, fmt.Errorf("no forecast data available for tomorrow (%s)", tomorrow)
+	// センチネル値が残っている場合は対象日のデータが欠損している
+	if maxTemp == -100 {
+		return nil, fmt.Errorf("no forecast data available for %s (max temp missing)", tomorrow)
+	}
+	// 今日が対象のとき最低気温が無いのは正常 (05時/11時発表には今日の最低気温が無い)。
+	// 最高気温だけで通知する。明日が対象のときの欠損は従来どおりエラー。
+	noTempMin := false
+	if minTemp == 100 {
+		if label != "今日" {
+			return nil, fmt.Errorf("no forecast data available for %s (min temp missing)", tomorrow)
+		}
+		noTempMin = true
 	}
 
 	return &WeatherData{
 		City:        weatherArea,
 		TempMax:     maxTemp,
 		TempMin:     minTemp,
+		NoTempMin:   noTempMin,
 		WeatherText: weatherText,
 		Date:        tomorrow,
 		Label:       label,

@@ -240,3 +240,73 @@ func TestFetchForecastAt_delayedRunTargetsToday(t *testing.T) {
 		t.Errorf("Label = %q, want 今日", data.Label)
 	}
 }
+
+// morningFixture は 05時/11時発表を模したレスポンス。今日の最低気温 (00時) が含まれない。
+func morningFixture(t *testing.T, today string) []byte {
+	t.Helper()
+	body := jmaFixture(t, "1999-01-01", today)
+	var resp []map[string]interface{}
+	if err := json.Unmarshal(body, &resp); err != nil {
+		t.Fatalf("unmarshal fixture: %v", err)
+	}
+	series := resp[0]["timeSeries"].([]interface{})
+	series[0].(map[string]interface{})["timeDefines"] = []string{today + "T05:00:00+09:00"}
+	series[0].(map[string]interface{})["areas"].([]interface{})[0].(map[string]interface{})["weathers"] = []string{"晴れ"}
+	t3 := series[2].(map[string]interface{})
+	t3["timeDefines"] = []string{today + "T09:00:00+09:00"}
+	t3["areas"].([]interface{})[0].(map[string]interface{})["temps"] = []string{"17"}
+	out, err := json.Marshal(resp)
+	if err != nil {
+		t.Fatalf("re-marshaling fixture: %v", err)
+	}
+	return out
+}
+
+func TestFetchForecastAt_morningTodayWithoutMinTemp(t *testing.T) {
+	// 正午前に今日を対象にしても、朝の発表には今日の最低気温が無いだけでエラーにしない
+	morning := time.Date(2026, 12, 2, 8, 0, 0, 0, jst)
+	server := jmaTestServer(t, morningFixture(t, "2026-12-02"))
+
+	data, err := FetchForecastAt(server.URL, "東京地方", "東京", morning)
+	if err != nil {
+		t.Fatalf("FetchForecastAt() error = %v", err)
+	}
+	if data.Label != "今日" || data.Date != "2026-12-02" {
+		t.Errorf("Label/Date = %q/%q, want 今日/2026-12-02", data.Label, data.Date)
+	}
+	if data.TempMax != 17.0 {
+		t.Errorf("TempMax = %f, want 17.0", data.TempMax)
+	}
+	if !data.NoTempMin {
+		t.Error("NoTempMin = false, want true")
+	}
+}
+
+func TestFetchForecastAt_morningTodayWithoutMaxTemp(t *testing.T) {
+	// 最高気温まで無い場合は従来どおりエラー
+	morning := time.Date(2026, 12, 2, 8, 0, 0, 0, jst)
+	body := morningFixture(t, "2026-12-02")
+	var resp []map[string]interface{}
+	if err := json.Unmarshal(body, &resp); err != nil {
+		t.Fatal(err)
+	}
+	resp[0]["timeSeries"].([]interface{})[2].(map[string]interface{})["areas"].([]interface{})[0].(map[string]interface{})["temps"] = []string{""}
+	mutated, _ := json.Marshal(resp)
+	server := jmaTestServer(t, mutated)
+	if _, err := FetchForecastAt(server.URL, "東京地方", "東京", morning); err == nil {
+		t.Error("expected error when max temp is missing")
+	}
+}
+
+func TestFetchTomorrow_eveningKeepsMinTempRequired(t *testing.T) {
+	// 夜の明日パスでは最低気温が必ず取れ、NoTempMin は false
+	today, tomorrow := tomorrowDates()
+	server := jmaTestServer(t, jmaFixture(t, today, tomorrow))
+	data, err := FetchForecastAt(server.URL, "東京地方", "東京", testNow())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data.NoTempMin {
+		t.Error("NoTempMin = true on evening run")
+	}
+}

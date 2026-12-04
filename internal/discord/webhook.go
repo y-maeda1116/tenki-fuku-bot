@@ -63,21 +63,33 @@ func buildWeatherEmbed(wd *weather.WeatherData) embed {
 			Inline: true,
 		})
 	}
-	fields = append(fields,
-		embedField{Name: "最高", Value: fmt.Sprintf("%.1f℃", wd.TempMax), Inline: true},
-		embedField{Name: "最低", Value: fmt.Sprintf("%.1f℃", wd.TempMin), Inline: true},
-		embedField{Name: "寒暖差", Value: fmt.Sprintf("%.1f℃", wd.TempMax-wd.TempMin), Inline: true},
-	)
+	if wd.NoTempMin {
+		// 最低気温が予報に無い (今日対象の朝の発表)。最高気温だけ表示し、寒暖差は出さない
+		fields = append(fields, embedField{Name: "最高", Value: fmt.Sprintf("%.1f℃", wd.TempMax), Inline: true})
+		if wd.TodayMax > -100 {
+			fields = append(fields, embedField{
+				Name:   "前日比",
+				Value:  fmt.Sprintf("最高 %+.1f℃", wd.TempMax-wd.TodayMax),
+				Inline: false,
+			})
+		}
+	} else {
+		fields = append(fields,
+			embedField{Name: "最高", Value: fmt.Sprintf("%.1f℃", wd.TempMax), Inline: true},
+			embedField{Name: "最低", Value: fmt.Sprintf("%.1f℃", wd.TempMin), Inline: true},
+			embedField{Name: "寒暖差", Value: fmt.Sprintf("%.1f℃", wd.TempMax-wd.TempMin), Inline: true},
+		)
 
-	// いずれかの気温がセンチネル値のままなら前日比を表示しない
-	if wd.TodayMax > -100 && wd.TodayMin < 100 {
-		diffMax := wd.TempMax - wd.TodayMax
-		diffMin := wd.TempMin - wd.TodayMin
-		fields = append(fields, embedField{
-			Name:   "前日比",
-			Value:  fmt.Sprintf("最高 %+.1f℃ / 最低 %+.1f℃", diffMax, diffMin),
-			Inline: false,
-		})
+		// いずれかの気温がセンチネル値のままなら前日比を表示しない
+		if wd.TodayMax > -100 && wd.TodayMin < 100 {
+			diffMax := wd.TempMax - wd.TodayMax
+			diffMin := wd.TempMin - wd.TodayMin
+			fields = append(fields, embedField{
+				Name:   "前日比",
+				Value:  fmt.Sprintf("最高 %+.1f℃ / 最低 %+.1f℃", diffMax, diffMin),
+				Inline: false,
+			})
+		}
 	}
 
 	label := wd.Label

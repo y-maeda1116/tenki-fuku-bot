@@ -48,6 +48,10 @@ func run() error {
 		return fmt.Errorf("sending discord notification: %w", err)
 	}
 
-	fmt.Printf("Notification sent for %s %s %s (%.1f℃/%.1f℃)\n", wd.City, wd.Label, wd.Date, wd.TempMax, wd.TempMin)
+	if wd.NoTempMin {
+		fmt.Printf("Notification sent for %s %s %s (最高 %.1f℃ / 最低なし)\n", wd.City, wd.Label, wd.Date, wd.TempMax)
+	} else {
+		fmt.Printf("Notification sent for %s %s %s (%.1f℃/%.1f℃)\n", wd.City, wd.Label, wd.Date, wd.TempMax, wd.TempMin)
+	}
 	return nil
 }
