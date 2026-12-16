@@ -18,8 +18,13 @@ func TestSend(t *testing.T) {
 		if r.Method != "POST" {
 			t.Errorf("Method = %q, want POST", r.Method)
 		}
-		body, _ := io.ReadAll(r.Body)
-		json.Unmarshal(body, &receivedBody)
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Errorf("read body: %v", err)
+		}
+		if err := json.Unmarshal(body, &receivedBody); err != nil {
+			t.Errorf("unmarshal body: %v", err)
+		}
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer server.Close()

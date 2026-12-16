@@ -3,6 +3,7 @@ package weather
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -90,7 +91,11 @@ func FetchForecastAt(apiURL, weatherArea, tempArea string, now time.Time) (*Weat
 	if err != nil {
 		return nil, fmt.Errorf("fetching forecast: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if cerr := resp.Body.Close(); cerr != nil {
+			log.Printf("closing response body: %v", cerr)
+		}
+	}()
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("forecast API returned status %d", resp.StatusCode)

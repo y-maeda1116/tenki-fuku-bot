@@ -10,7 +10,7 @@ func TestLoad(t *testing.T) {
 	content := []byte("areaCode: \"270000\"\nweatherArea: \"大阪地方\"\ntempArea: \"大阪\"\ncategories:\n  men: true\n  women: false\n  kids: true\n")
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")
-	if err := os.WriteFile(path, content, 0644); err != nil {
+	if err := os.WriteFile(path, content, 0o600); err != nil {
 		t.Fatal(err)
 	}
 
