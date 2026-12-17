@@ -66,7 +66,9 @@ func jmaTestServer(t *testing.T, body []byte) *httptest.Server {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Write(body)
+		if _, err := w.Write(body); err != nil {
+			t.Errorf("write response: %v", err)
+		}
 	}))
 	t.Cleanup(server.Close)
 	return server
@@ -124,7 +126,7 @@ func TestFetchTomorrow_missingTodayTempEntry(t *testing.T) {
 	if err := json.Unmarshal(body, &resp); err != nil {
 		t.Fatalf("unmarshal fixture: %v", err)
 	}
-	temps := resp[0]["timeSeries"].([]interface{})[2].(map[string]interface{})["areas"].([]interface{})[0].(map[string]interface{})
+	temps := tempArea(t, resp)
 	temps["temps"] = []string{"19", "", "12", "18"}
 	mutated, err := json.Marshal(resp)
 	if err != nil {
@@ -160,7 +162,7 @@ func TestFetchTomorrow_missingTomorrowMinTemp(t *testing.T) {
 	if err := json.Unmarshal(body, &resp); err != nil {
 		t.Fatalf("unmarshal fixture: %v", err)
 	}
-	temps := resp[0]["timeSeries"].([]interface{})[2].(map[string]interface{})["areas"].([]interface{})[0].(map[string]interface{})
+	temps := tempArea(t, resp)
 	temps["temps"] = []string{"19", "11", "", "18"}
 	mutated, err := json.Marshal(resp)
 	if err != nil {
@@ -249,12 +251,13 @@ func morningFixture(t *testing.T, today string) []byte {
 	if err := json.Unmarshal(body, &resp); err != nil {
 		t.Fatalf("unmarshal fixture: %v", err)
 	}
-	series := resp[0]["timeSeries"].([]interface{})
-	series[0].(map[string]interface{})["timeDefines"] = []string{today + "T05:00:00+09:00"}
-	series[0].(map[string]interface{})["areas"].([]interface{})[0].(map[string]interface{})["weathers"] = []string{"晴れ"}
-	t3 := series[2].(map[string]interface{})
+	series := asSlice(t, resp[0]["timeSeries"])
+	t1 := asMap(t, series[0])
+	t1["timeDefines"] = []string{today + "T05:00:00+09:00"}
+	asMap(t, asSlice(t, t1["areas"])[0])["weathers"] = []string{"晴れ"}
+	t3 := asMap(t, series[2])
 	t3["timeDefines"] = []string{today + "T09:00:00+09:00"}
-	t3["areas"].([]interface{})[0].(map[string]interface{})["temps"] = []string{"17"}
+	asMap(t, asSlice(t, t3["areas"])[0])["temps"] = []string{"17"}
 	out, err := json.Marshal(resp)
 	if err != nil {
 		t.Fatalf("re-marshaling fixture: %v", err)
@@ -290,8 +293,11 @@ func TestFetchForecastAt_morningTodayWithoutMaxTemp(t *testing.T) {
 	if err := json.Unmarshal(body, &resp); err != nil {
 		t.Fatal(err)
 	}
-	resp[0]["timeSeries"].([]interface{})[2].(map[string]interface{})["areas"].([]interface{})[0].(map[string]interface{})["temps"] = []string{""}
-	mutated, _ := json.Marshal(resp)
+	tempArea(t, resp)["temps"] = []string{""}
+	mutated, err := json.Marshal(resp)
+	if err != nil {
+		t.Fatal(err)
+	}
 	server := jmaTestServer(t, mutated)
 	if _, err := FetchForecastAt(server.URL, "東京地方", "東京", morning); err == nil {
 		t.Error("expected error when max temp is missing")
@@ -309,4 +315,30 @@ func TestFetchTomorrow_eveningKeepsMinTempRequired(t *testing.T) {
 	if data.NoTempMin {
 		t.Error("NoTempMin = true on evening run")
 	}
+}
+
+// asMap・asSlice は fixture の JSON をたどるための型変換。型が想定と違えばテストを失敗させる。
+func asMap(t *testing.T, v interface{}) map[string]interface{} {
+	t.Helper()
+	m, ok := v.(map[string]interface{})
+	if !ok {
+		t.Fatalf("want map, got %T", v)
+	}
+	return m
+}
+
+func asSlice(t *testing.T, v interface{}) []interface{} {
+	t.Helper()
+	s, ok := v.([]interface{})
+	if !ok {
+		t.Fatalf("want slice, got %T", v)
+	}
+	return s
+}
+
+// tempArea は fixture の気温の系列 (timeSeries[2]) の最初のエリアを返す。
+func tempArea(t *testing.T, resp []map[string]interface{}) map[string]interface{} {
+	t.Helper()
+	ts := asSlice(t, resp[0]["timeSeries"])
+	return asMap(t, asSlice(t, asMap(t, ts[2])["areas"])[0])
 }

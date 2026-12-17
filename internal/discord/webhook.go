@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"time"
 
@@ -144,11 +145,15 @@ func SendWithURL(webhookURL string, advices []outfit.OutfitAdvice, wd *weather.W
 		return fmt.Errorf("marshaling webhook payload: %w", err)
 	}
 
-	resp, err := http.Post(webhookURL, "application/json", bytes.NewReader(body))
+	resp, err := http.Post(webhookURL, "application/json", bytes.NewReader(body)) //nolint:gosec // G107: 送り先は設定の Webhook URL
 	if err != nil {
 		return fmt.Errorf("sending webhook: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() {
+		if cerr := resp.Body.Close(); cerr != nil {
+			log.Printf("closing response body: %v", cerr)
+		}
+	}()
 
 	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("webhook returned status %d", resp.StatusCode)

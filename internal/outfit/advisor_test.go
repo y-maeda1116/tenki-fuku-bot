@@ -64,7 +64,7 @@ func TestAdvise_largeTempDiff(t *testing.T) {
 	if len(results) != 1 {
 		t.Fatalf("len(results) = %d, want 1", len(results))
 	}
-	if results[0].AllTips == nil || len(results[0].AllTips) == 0 {
+	if len(results[0].AllTips) == 0 {
 		t.Error("AllTips is empty, expected large temp diff advice")
 	}
 	found := false
